@@ -30,12 +30,25 @@ jobs:
           gradle assembleDebug --no-daemon
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Deci-${{ github.ref_name }}.apk
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then NAME="$GITHUB_REF_NAME"; else NAME="build-$GITHUB_RUN_NUMBER"; fi
+          cp app/build/outputs/apk/debug/app-debug.apk "Deci-$NAME.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Deci-apk
           path: Deci-*.apk
+
+      # Every push to main publishes a release tagged build-<run number>
+      - name: Create build release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Build ${{ github.run_number }}
+          files: Deci-*.apk
+          generate_release_notes: true
 
       # Tag pushes (v*) publish a GitHub Release with the APK attached
       - name: Create release

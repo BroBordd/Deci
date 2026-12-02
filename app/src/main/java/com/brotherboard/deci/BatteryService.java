@@ -157,6 +157,17 @@ public class BatteryService extends Service {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // App swiped away: if tracking is off, nothing needs this service anymore.
+        if (!isTracking) {
+            isServiceRunning = false;
+            stopForeground(true);
+            stopSelf();
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public IBinder onBind(Intent intent) { return null; }
 
     private void onBatteryChanged(Intent intent) {
@@ -173,28 +184,10 @@ public class BatteryService extends Service {
         }
 
         BatteryManager bm = getSystemService(BatteryManager.class);
-        int rawCurrent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
         SharedPreferences prefs = getSharedPreferences("deci_prefs", MODE_PRIVATE);
 
-        // --- 1. Decide dynamically if current unit is uA or mA ---
-        int currentScale = prefs.getInt("current_scale", 0);
-
-        if (currentScale == 0 && rawCurrent != 0) {
-            int absRaw = Math.abs(rawCurrent);
-            if (absRaw > 20000) {
-                currentScale = 1000;
-                prefs.edit().putInt("current_scale", currentScale).apply();
-            } else if (absRaw < 100) {
-                currentScale = 1;
-                prefs.edit().putInt("current_scale", currentScale).apply();
-            }
-        }
-
-        if (currentScale == 1000 || (currentScale == 0 && Math.abs(rawCurrent) > 20000)) {
-            cachedCurrentNow = rawCurrent / 1000;
-        } else {
-            cachedCurrentNow = rawCurrent;
-        }
+        // --- 1. Current in mA (uA/mA auto-detected) ---
+        cachedCurrentNow = BatteryUtils.readCurrentMa(this);
         // ---------------------------------------------------------
 
         // 2. Calculate exact elapsed time (dt) for high-precision math

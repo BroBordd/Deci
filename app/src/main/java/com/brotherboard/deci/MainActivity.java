@@ -196,6 +196,19 @@ public class MainActivity extends Activity {
         uiHandler.removeCallbacks(uiTicker);
     }
 
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // Service idle (stopped) and app closed/backgrounded: kill it, no need to use the notification.
+        if (BatteryService.isServiceRunning && !BatteryService.isTracking) {
+            try {
+                Intent exitIntent = new Intent(this, BatteryService.class);
+                exitIntent.setAction("EXIT");
+                startService(exitIntent);
+            } catch (IllegalStateException e) {}
+        }
+    }
+
     private void setApplied(boolean state) {
         applied = state;
         if (state) {
@@ -261,31 +274,44 @@ public class MainActivity extends Activity {
 
         updateNoteUI();
 
-        if (!BatteryService.isTracking || !BatteryService.isServiceRunning) {
+        BatteryManager bm = getSystemService(BatteryManager.class);
+        int charge = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
+        boolean live = BatteryService.isTracking && BatteryService.isServiceRunning;
+
+        // Values readable straight from Android: shown whether or not the service runs
+        int currentNow;
+        float voltageV;
+        float tempC;
+        if (live) {
+            // Grab values directly from Service to ensure exact sync
+            currentNow = BatteryService.cachedCurrentNow;
+            voltageV = BatteryService.cachedVoltageMv / 1000f;
+            tempC = BatteryService.cachedTempC;
+        } else {
+            currentNow = BatteryUtils.readCurrentMa(this);
+            Intent bi = BatteryUtils.getBatteryIntent(this);
+            voltageV = bi != null ? bi.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) / 1000f : 0f;
+            tempC = bi != null ? bi.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 250) / 10f : 25f;
+        }
+        String sign = currentNow >= 0 ? "+" : "";
+        float watts = voltageV * Math.abs(currentNow) / 1000f;
+
+        tvCurrentNow.setText(sign + currentNow + " mA");
+        tvWatts.setText(String.format("%.2f W", watts));
+        tvVoltage.setText(String.format("%.3f V", voltageV));
+        tvTemp.setText(String.format("%.1f °C", tempC));
+        tvCounter.setText(String.valueOf(charge));
+
+        if (!live) {
+            // Only the service-dependent values stay "--"
             tvPercent.setText("--.--%");
-            tvCurrentNow.setText("-- mA");
-            tvWatts.setText("-- W");
             tvMah.setText("-- mAh");
-            tvVoltage.setText("-- V");
-            tvTemp.setText("-- °C");
-            tvCounter.setText("--");
 
             pbMain.setVisibility(View.INVISIBLE);
             pbMain.setIndeterminate(false);
             pbMain.setProgress(0);
             return;
         }
-
-        BatteryManager bm = getSystemService(BatteryManager.class);
-        int charge = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
-
-        // Grab values directly from Service to ensure exact sync
-        int currentNow = BatteryService.cachedCurrentNow;
-        String sign = currentNow >= 0 ? "+" : "";
-
-        // Unrounded original exact math requested
-        float voltageV = BatteryService.cachedVoltageMv / 1000f;
-        float watts = voltageV * Math.abs(currentNow) / 1000f;
 
         String mahStr = BatteryService.displayedMah > 0
             ? String.format("%.0f mAh", BatteryService.displayedMah)
@@ -294,14 +320,7 @@ public class MainActivity extends Activity {
         // Append the '?' conditionally to text UI as requested
         String pctStr = BatteryService.getPercentString() + (BatteryService.isIndeterminate ? "%?" : "%");
         tvPercent.setText(pctStr);
-
-        // Display exactly as you intended originally
-        tvCurrentNow.setText(sign + currentNow + " mA");
-        tvWatts.setText(String.format("%.2f W", watts));
         tvMah.setText(mahStr);
-        tvVoltage.setText(String.format("%.3f V", voltageV));
-        tvTemp.setText(String.format("%.1f °C", BatteryService.cachedTempC));
-        tvCounter.setText(String.valueOf(charge));
 
         pbMain.setVisibility(View.VISIBLE);
         pbMain.setIndeterminate(BatteryService.isIndeterminate);

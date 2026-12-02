@@ -1,8 +1,8 @@
 apply plugin: 'com.android.application'
 
 android {
+    namespace "com.brotherboard.deci"
     compileSdkVersion 35
-    buildToolsVersion "35.0.0"
 
     defaultConfig {
         applicationId "com.brotherboard.deci"
